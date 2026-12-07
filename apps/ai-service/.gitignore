@@ -25,6 +25,9 @@ wheels/
 
 # Database / Vector / Checkpoints
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 *.sqlite
 *.sqlite3
 review_checkpoints.db

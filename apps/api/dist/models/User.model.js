@@ -24,13 +24,26 @@ const userSchema = new mongoose_1.Schema({
         minlength: [6, "Password must be at least 6 characters"],
         select: false,
     },
+    avatar: {
+        type: String,
+        default: "",
+    },
     role: {
         type: String,
         enum: ["user", "admin"],
         default: "user",
     },
+    preferences: {
+        seniorExplanations: {
+            type: Boolean,
+            default: true,
+        },
+        synthesizeCodeFixes: {
+            type: Boolean,
+            default: true,
+        },
+    },
 }, {
     timestamps: true,
 });
-userSchema.index({ email: 1 }, { unique: true });
 exports.UserModel = (0, mongoose_1.model)("User", userSchema);

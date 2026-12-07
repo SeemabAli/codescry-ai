@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any, Optional
 import httpx
 from pydantic import BaseModel, Field
@@ -6,6 +7,15 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+_GITHUB_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _validate_github_identifier(value: str, label: str) -> str:
+    cleaned = (value or "").strip()
+    if not _GITHUB_IDENTIFIER_RE.match(cleaned) or cleaned in {".", ".."}:
+        raise ValueError(f"Invalid GitHub {label}: must match ^[A-Za-z0-9_.-]+$")
+    return cleaned
 
 
 class GitHubPRMetadata(BaseModel):
@@ -48,6 +58,8 @@ def fetch_pull_request(
     Fetches PR metadata and unified diff via GitHub REST API.
     If custom_diff is provided (e.g. from user input or tests), it is used directly.
     """
+    owner = _validate_github_identifier(owner, "owner")
+    repo = _validate_github_identifier(repo, "repo")
     headers = {
         "Accept": "application/vnd.github.v3+json",
         "User-Agent": "CodeScry-AI-Agent",
@@ -101,12 +113,27 @@ def fetch_pull_request(
                 )
             else:
                 logger.warning(
-                    f"GitHub API returned {meta_resp.status_code} for PR #{pull_number}. Using fallback diff."
+                    "GitHub API returned %s for PR #%s (%s/%s).",
+                    meta_resp.status_code,
+                    pull_number,
+                    owner,
+                    repo,
                 )
+                last_error = f"GitHub API returned status {meta_resp.status_code} for {owner}/{repo}#{pull_number}."
     except Exception as err:
-        logger.warning(f"Failed to fetch live PR from GitHub: {err}. Using simulated PR payload.")
+        logger.warning("Failed to fetch live PR from GitHub: %s", err)
+        last_error = f"Failed to fetch PR {owner}/{repo}#{pull_number} from GitHub."
 
-    # Graceful default/mock PR if external network is unavailable or repo is private
+    allow_fallback = (
+        settings.ENVIRONMENT.lower() != "production"
+        and settings.ALLOW_MOCK_FALLBACK
+    )
+    if not allow_fallback:
+        raise RuntimeError(
+            f"{last_error} Provide a custom_diff or verify GITHUB_TOKEN and repository access."
+        )
+
+    # Development-only mock PR when ALLOW_MOCK_FALLBACK=true
     sample_diff = """diff --git a/src/controllers/auth.controller.ts b/src/controllers/auth.controller.ts
 index e69de29..b1b2b3b 100644
 --- a/src/controllers/auth.controller.ts
@@ -149,6 +176,8 @@ def post_github_review(
     Submits an autonomous review or approval to GitHub.
     Uses GITHUB_TOKEN if available, otherwise records the action in sandbox mode.
     """
+    owner = _validate_github_identifier(owner, "owner")
+    repo = _validate_github_identifier(repo, "repo")
     pr_url = f"https://github.com/{owner}/{repo}/pull/{pull_number}"
     comments_list = comments or []
 

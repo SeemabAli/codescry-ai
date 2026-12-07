@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createReviewSchema = exports.reviewModeValues = exports.codeTypeValues = void 0;
+exports.resumePRReviewSchema = exports.startPRReviewSchema = exports.structuredReviewSchema = exports.createReviewSchema = exports.reviewModeValues = exports.codeTypeValues = void 0;
 const zod_1 = require("zod");
 exports.codeTypeValues = [
     "react-component",
@@ -16,6 +16,7 @@ exports.reviewModeValues = [
     "performance-focused",
     "learning-mode",
 ];
+const githubIdentifierRegex = /^[A-Za-z0-9_.-]+$/;
 exports.createReviewSchema = zod_1.z.object({
     title: zod_1.z
         .string()
@@ -38,4 +39,37 @@ exports.createReviewSchema = zod_1.z.object({
         .string()
         .min(10, "Code must be at least 10 characters")
         .max(50000, "Code cannot be more than 50,000 characters"),
+});
+exports.structuredReviewSchema = zod_1.z.object({
+    file_name: zod_1.z.string().trim().min(1).max(120).default("code_snippet.ts"),
+    code_type: zod_1.z.string().trim().min(1).max(60).default("typescript"),
+    review_mode: zod_1.z.string().trim().min(1).max(60).default("deep-review"),
+    code: zod_1.z
+        .string()
+        .min(5, "Code must be at least 5 characters")
+        .max(100000, "Code cannot exceed 100,000 characters"),
+});
+exports.startPRReviewSchema = zod_1.z.object({
+    owner: zod_1.z
+        .string()
+        .trim()
+        .min(1, "Repository owner is required")
+        .max(100)
+        .regex(githubIdentifierRegex, "Invalid GitHub owner"),
+    repo: zod_1.z
+        .string()
+        .trim()
+        .min(1, "Repository name is required")
+        .max(100)
+        .regex(githubIdentifierRegex, "Invalid GitHub repository name"),
+    pull_number: zod_1.z.coerce
+        .number()
+        .int()
+        .min(1, "Pull request number must be >= 1"),
+    custom_diff: zod_1.z.string().max(200000).optional(),
+    thread_id: zod_1.z.string().trim().max(160).optional(),
+});
+exports.resumePRReviewSchema = zod_1.z.object({
+    decision: zod_1.z.enum(["approved", "rejected", "revise"]),
+    feedback: zod_1.z.string().max(4000).optional().default(""),
 });

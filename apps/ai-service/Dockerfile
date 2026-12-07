@@ -32,6 +32,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
     AI_SERVICE_PORT=8000 \
+    CHECKPOINT_DB_PATH=/app/data/review_checkpoints.db \
     ENVIRONMENT=production
 
 # Install minimal runtime dependencies needed for health checks

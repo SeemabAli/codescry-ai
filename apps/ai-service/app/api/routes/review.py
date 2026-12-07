@@ -1,7 +1,8 @@
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.config import settings
+from app.core.security import verify_internal_api_key
 from app.schemas.review import AnalyzeReviewRequest, AnalyzeReviewResponse
 from app.schemas.structured_review import (
     CodeReviewRequest,
@@ -13,7 +14,7 @@ from app.services.structured_analyzer import analyze_code_structured
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["reviews"])
+router = APIRouter(tags=["reviews"], dependencies=[Depends(verify_internal_api_key)])
 
 
 @router.post("/api/review-code", response_model=CodeReviewStructuredResponse)
@@ -26,8 +27,11 @@ def review_code_structured(payload: CodeReviewRequest):
     try:
         return analyze_code_structured(payload)
     except Exception as error:
-        logger.error(f"Structured review failed: {error}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(error))
+        logger.error("Structured review failed: %s", error, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to analyze code snippet. Please try again.",
+        )
 
 
 @router.post("/api/reviews/analyze", response_model=AnalyzeReviewResponse)
@@ -42,5 +46,8 @@ def analyze_review(payload: AnalyzeReviewRequest):
         return analyze_code_review_with_llm(payload)
 
     except Exception as error:
-        logger.error(f"Analysis error: {error}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(error))
+        logger.error("Analysis error: %s", error, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to complete code analysis. Please try again.",
+        )

@@ -1,22 +1,41 @@
 import logging
 from typing import Any, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.agents.agent_graph import (
+    ThreadNotFoundError,
+    ThreadNotPausedError,
     get_pr_review_state,
     resume_pr_review_run,
     start_pr_review_run,
 )
+from app.core.security import verify_internal_api_key
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/agent", tags=["agent"])
+router = APIRouter(
+    prefix="/api/agent",
+    tags=["agent"],
+    dependencies=[Depends(verify_internal_api_key)],
+)
 
 
 class StartPRReviewRequest(BaseModel):
-    owner: str = Field(..., min_length=1, max_length=100, description="GitHub repository owner/organization")
-    repo: str = Field(..., min_length=1, max_length=100, description="GitHub repository name")
+    owner: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9_.-]+$",
+        description="GitHub repository owner/organization",
+    )
+    repo: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9_.-]+$",
+        description="GitHub repository name",
+    )
     pull_number: int = Field(..., ge=1, description="Pull request number")
     custom_diff: Optional[str] = Field(
         default=None,
@@ -69,9 +88,11 @@ def start_pr_review(payload: StartPRReviewRequest):
             status=state.get("status", "pending_approval"),
             state=state,
         )
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=str(err))
     except Exception as err:
-        logger.error(f"Failed to start PR review: {err}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to initiate PR review: {str(err)}")
+        logger.error("Failed to start PR review: %s", err, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to initiate PR review.")
 
 
 @router.get("/review-pr/{thread_id}/state", response_model=AgentPRReviewResponse)
@@ -96,8 +117,8 @@ def get_pr_state(thread_id: str):
     except HTTPException:
         raise
     except Exception as err:
-        logger.error(f"Failed to retrieve PR state: {err}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(err))
+        logger.error("Failed to retrieve PR state: %s", err, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to retrieve PR review state.")
 
 
 @router.post("/review-pr/{thread_id}/resume", response_model=AgentPRReviewResponse)
@@ -120,15 +141,27 @@ def resume_pr_review(thread_id: str, payload: ResumePRReviewRequest):
             decision=decision_clean,
             feedback=payload.feedback,
         )
+        final_status = updated_state.get("status", "completed")
+        if final_status == "pending_approval":
+            msg = "Re-evaluation completed with reviewer feedback and paused for approval."
+        elif final_status == "max_revisions_reached":
+            msg = "Maximum revision cycles reached without final approval or rejection."
+        else:
+            msg = f"Review resumed with decision '{decision_clean}' and completed."
+
         return AgentPRReviewResponse(
             success=True,
-            message=f"Review resumed with decision '{decision_clean}' and completed.",
+            message=msg,
             thread_id=thread_id,
-            status=updated_state.get("status", "completed"),
+            status=final_status,
             state=updated_state,
         )
+    except ThreadNotFoundError as err:
+        raise HTTPException(status_code=404, detail=str(err))
+    except ThreadNotPausedError as err:
+        raise HTTPException(status_code=409, detail=str(err))
     except HTTPException:
         raise
     except Exception as err:
-        logger.error(f"Failed to resume PR review: {err}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to resume PR review: {str(err)}")
+        logger.error("Failed to resume PR review: %s", err, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to resume PR review.")

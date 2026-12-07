@@ -59,6 +59,23 @@ Mode: {payload.review_mode}
 {payload.code}
 ```
 """
+    if payload.best_practices:
+        rules_block = "\n".join(f"- {rule}" for rule in payload.best_practices)
+        prompt += f"""
+Relevant Engineering Best Practices (Retrieved via RAG — explicitly check the code against these):
+{rules_block}
+"""
+
+    if payload.prior_summary or payload.reviewer_feedback:
+        prompt += "\nRevision Cycle Context:\n"
+        if payload.prior_summary:
+            prompt += f"Previous review summary: {payload.prior_summary}\n"
+        if payload.reviewer_feedback:
+            prompt += (
+                f"Human reviewer feedback to address in this re-evaluation: "
+                f"{payload.reviewer_feedback}\n"
+            )
+
     if retry_context:
         prompt += f"""
 IMPORTANT: The previous output failed schema validation with:
@@ -146,6 +163,10 @@ def analyze_code_structured(payload: CodeReviewRequest) -> CodeReviewStructuredR
     Implements automatic one-time retry on schema validation failure.
     """
     if not settings.GEMINI_API_KEY:
+        if settings.ENVIRONMENT.lower() == "production" and not settings.ALLOW_MOCK_FALLBACK:
+            raise RuntimeError(
+                "GEMINI_API_KEY is not configured. Cannot run AI code review in production."
+            )
         logger.warning("GEMINI_API_KEY is not configured. Falling back to deterministic rule engine.")
         return _rule_based_fallback(payload)
 

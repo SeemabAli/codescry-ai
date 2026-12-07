@@ -14,6 +14,14 @@ class Settings(BaseSettings):
     AI_SERVICE_PORT: int = 8000
     NODE_API_URL: str = "http://localhost:5000"
     ENVIRONMENT: str = "development"
+    AI_SERVICE_API_KEY: str = Field(
+        default="",
+        description="Shared secret required in X-Internal-API-Key header for service-to-service calls",
+    )
+    ALLOW_MOCK_FALLBACK: bool = Field(
+        default=False,
+        description="Allow synthetic/rule-based fallbacks when external APIs fail in non-production environments",
+    )
 
     AI_ANALYZER_MODE: str = "llm"
     AI_PROVIDER: str = "gemini"

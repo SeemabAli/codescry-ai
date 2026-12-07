@@ -21,6 +21,16 @@ from app.services.structured_analyzer import analyze_code_structured
 
 logger = logging.getLogger(__name__)
 
+MAX_REVISION_CYCLES = 3
+
+
+class ThreadNotFoundError(Exception):
+    """Raised when a LangGraph checkpoint thread_id does not exist."""
+
+
+class ThreadNotPausedError(Exception):
+    """Raised when attempting to resume a thread that is not paused at an interrupt."""
+
 
 class AgentState(TypedDict):
     thread_id: str
@@ -48,33 +58,67 @@ def evaluate_node(state: AgentState) -> dict[str, Any]:
     """
     RAG Evaluation Node:
     1. Chunks the PR diff and queries Qdrant for relevant coding best practices.
-    2. Runs deep reasoning evaluation using Gemini API.
+    2. Injects retrieved best practices and any human revision feedback into Gemini evaluation.
     """
-    logger.info(f"[{state['thread_id']}] Evaluating PR #{state['pull_number']} ({state['owner']}/{state['repo']})")
+    logger.info(
+        "[%s] Evaluating PR #%s (%s/%s) [cycle %s]",
+        state["thread_id"],
+        state["pull_number"],
+        state["owner"],
+        state["repo"],
+        state.get("revision_cycle_count", 0),
+    )
 
     diff_text = state.get("diff_content", "")
     retrieved_rules = rag_service.retrieve_relevant_practices(diff_text, top_k=3)
 
-    # Build evaluation request
+    formatted_rules = [
+        f"[{rule.get('category', 'General')}] {rule.get('title', 'Guideline')}: {rule.get('rule', '')}"
+        for rule in retrieved_rules
+        if isinstance(rule, dict) and rule.get("rule")
+    ]
+
+    human_decision = state.get("human_decision") or {}
+    prior_review = state.get("review_result") or {}
+    reviewer_feedback = (
+        str(human_decision.get("feedback", "")).strip() or None
+        if state.get("revision_cycle_count", 0) > 0
+        else None
+    )
+    prior_summary = (
+        str(prior_review.get("summary", "")).strip() or None
+        if state.get("revision_cycle_count", 0) > 0
+        else None
+    )
+
     review_req = CodeReviewRequest(
         file_name=f"PR_{state['pull_number']}.diff",
         code_type="pull-request-diff",
         review_mode="deep-review",
         code=diff_text[:30000] if diff_text else "// Empty diff",
+        best_practices=formatted_rules,
+        reviewer_feedback=reviewer_feedback,
+        prior_summary=prior_summary,
     )
 
     try:
         structured_resp: CodeReviewStructuredResponse = analyze_code_structured(review_req)
         review_dict = structured_resp.model_dump()
     except Exception as exc:
-        logger.error(f"Error during structured analysis: {exc}")
+        logger.error("Error during structured analysis: %s", exc, exc_info=True)
+        allow_fallback = (
+            settings.ENVIRONMENT.lower() != "production"
+            and settings.ALLOW_MOCK_FALLBACK
+        )
+        if not allow_fallback:
+            raise
         review_dict = {
             "code_score": 70.0,
             "detected_issues": [],
             "severity_level": "medium",
             "improved_code": diff_text,
             "learning_recommendations": ["Ensure thorough testing for PR changes."],
-            "summary": f"Review generated for PR #{state['pull_number']} with default fallback.",
+            "summary": f"Review generated for PR #{state['pull_number']} with development fallback.",
             "ai_provider": "gemini-fallback",
         }
 
@@ -82,6 +126,7 @@ def evaluate_node(state: AgentState) -> dict[str, Any]:
         "retrieved_rules": retrieved_rules,
         "review_result": review_dict,
         "status": "evaluating",
+        "error": None,
     }
 
 
@@ -144,7 +189,19 @@ def act_or_route_node(state: AgentState) -> dict[str, Any]:
 
     if decision == "revise":
         new_count = state.get("revision_cycle_count", 0) + 1
-        logger.info(f"[{thread_id}] Revision requested. Starting cycle #{new_count}")
+        if new_count >= MAX_REVISION_CYCLES:
+            logger.warning(
+                "[%s] Maximum revision cycles (%s) reached; ending workflow.",
+                thread_id,
+                MAX_REVISION_CYCLES,
+            )
+            return {
+                "revision_cycle_count": new_count,
+                "status": "max_revisions_reached",
+                "error": f"Maximum revision cycles ({MAX_REVISION_CYCLES}) reached without final approval or rejection.",
+            }
+
+        logger.info("[%s] Revision requested. Starting cycle #%s", thread_id, new_count)
         return {
             "revision_cycle_count": new_count,
             "status": "revised",
@@ -154,10 +211,11 @@ def act_or_route_node(state: AgentState) -> dict[str, Any]:
     score = review.get("code_score", 100.0)
     summary = review.get("summary", "Automated code review completed.")
     issues = review.get("detected_issues", [])
+    overall_sev = str(review.get("severity_level") or "low").upper()
 
     body_lines = [
         f"### 🧙‍♂️ CodeScry AI Autonomous Review",
-        f"**Quality Score:** {score}/100 | **Severity Level:** {review.get('severity_level', 'low').upper()}",
+        f"**Quality Score:** {score}/100 | **Severity Level:** {overall_sev}",
         f"",
         f"{summary}",
         f"",
@@ -169,8 +227,9 @@ def act_or_route_node(state: AgentState) -> dict[str, Any]:
     if issues:
         body_lines.append(f"#### Detected Issues ({len(issues)}):")
         for i, issue in enumerate(issues[:5], start=1):
+            issue_sev = str(issue.get("severity_level") or "medium").upper()
             body_lines.append(
-                f"- **{issue.get('title', 'Issue')}** ({issue.get('category', 'General')}) - {issue.get('severity_level', 'medium').upper()}"
+                f"- **{issue.get('title', 'Issue')}** ({issue.get('category', 'General')}) - {issue_sev}"
             )
             body_lines.append(f"  > {issue.get('explanation', '')}")
 
@@ -208,8 +267,8 @@ def route_decision(state: AgentState) -> Literal["evaluate", "end"]:
     decision = decision_info.get("decision", "").lower()
     cycle_count = state.get("revision_cycle_count", 0)
 
-    if decision == "revise" and cycle_count < 3:
-        logger.info(f"Cycling graph back to 'evaluate' (Cycle {cycle_count}/3)")
+    if decision == "revise" and cycle_count < MAX_REVISION_CYCLES:
+        logger.info("Cycling graph back to 'evaluate' (Cycle %s/%s)", cycle_count, MAX_REVISION_CYCLES)
         return "evaluate"
 
     return "end"
@@ -320,12 +379,26 @@ def resume_pr_review_run(
 ) -> dict[str, Any]:
     """
     Resumes execution of a paused review from its checkpoint with the operator decision.
+    Validates that the thread exists and is currently paused at an interrupt.
     """
     config = {"configurable": {"thread_id": thread_id}}
+    existing = agent_graph.get_state(config)
+    if not existing or not existing.values:
+        raise ThreadNotFoundError(
+            f"No active or persisted review session found for thread_id: '{thread_id}'"
+        )
+    if not existing.next:
+        raise ThreadNotPausedError(
+            f"Review thread '{thread_id}' is already finalized and cannot be resumed."
+        )
+
     command = Command(resume={"decision": decision, "feedback": feedback or ""})
 
     # Resume graph execution
     agent_graph.invoke(command, config=config)
 
     snapshot = agent_graph.get_state(config)
-    return dict(snapshot.values) if snapshot and snapshot.values else {}
+    data = dict(snapshot.values) if snapshot and snapshot.values else {}
+    if snapshot and snapshot.next and "pause_for_approval" in snapshot.next:
+        data["status"] = "pending_approval"
+    return data

@@ -73,6 +73,18 @@ class CodeReviewRequest(BaseModel):
         max_length=100000,
         description="Source code content to review",
     )
+    best_practices: list[str] = Field(
+        default_factory=list,
+        description="Optional RAG-retrieved best-practice guidelines to enforce during review",
+    )
+    reviewer_feedback: Optional[str] = Field(
+        default=None,
+        description="Optional human reviewer instructions for re-evaluation cycles",
+    )
+    prior_summary: Optional[str] = Field(
+        default=None,
+        description="Optional summary from the previous review cycle",
+    )
 
 
 class CodeReviewStructuredResponse(BaseModel):
