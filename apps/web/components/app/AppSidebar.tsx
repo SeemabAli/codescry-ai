@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { Logo } from "@/components/common/Logo";
 import type { AuthUser } from "@/types/auth";
@@ -31,13 +31,22 @@ const navItems = [
   },
 ];
 
+const subscribeNoop = () => () => {};
+let cachedUserJson: string | null | undefined;
+let cachedUserValue: AuthUser | null = null;
+
+function getClientUserSnapshot(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem("codescry_user");
+  if (raw === cachedUserJson) return cachedUserValue;
+  cachedUserJson = raw;
+  cachedUserValue = getStoredUser();
+  return cachedUserValue;
+}
+
 export function AppSidebar() {
   const pathname = usePathname();
-  const [user, setUser] = useState<AuthUser | null>(null);
-
-  useEffect(() => {
-    setUser(getStoredUser());
-  }, []);
+  const user = useSyncExternalStore(subscribeNoop, getClientUserSnapshot, () => null);
 
   return (
     <aside className="hidden w-64 border-r border-[var(--ink-hairline)] bg-[var(--paper-dim)] px-4 py-5 lg:flex lg:flex-col shrink-0 select-none">
@@ -56,8 +65,11 @@ export function AppSidebar() {
         <nav className="space-y-1">
           {navItems.map((item) => {
             const isActive =
-              pathname === item.href ||
-              (item.href !== "/dashboard" && pathname.startsWith(item.href));
+              item.href === "/reviews"
+                ? pathname === "/reviews" ||
+                  (pathname.startsWith("/reviews/") && pathname !== "/reviews/new")
+                : pathname === item.href ||
+                  (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
 
             return (
               <Link
@@ -83,7 +95,7 @@ export function AppSidebar() {
       <div className="mt-8 rounded-[4px] border border-dashed border-[var(--ink-hairline)] bg-[var(--paper)] p-3 text-xs">
         <div className="flex items-center gap-1.5 text-[var(--ink-faint)] font-mono text-[11px] mb-1">
           <span>◇</span>
-          <span>Proofreader's Rule</span>
+          <span>Proofreader&apos;s Rule</span>
         </div>
         <p className="text-[var(--ink-faint)] text-[11px] leading-relaxed">
           The red pen is reserved for judgment calls. AI suggests in the margin; the reviewer decides.

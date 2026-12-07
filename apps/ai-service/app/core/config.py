@@ -14,6 +14,22 @@ class Settings(BaseSettings):
     AI_SERVICE_PORT: int = 8000
     NODE_API_URL: str = "http://localhost:5000"
     ENVIRONMENT: str = "development"
+    CORS_ORIGINS: str = Field(
+        default="",
+        description="Comma-separated list of allowed CORS origins",
+    )
+    GEMINI_TIMEOUT_SECONDS: float = Field(
+        default=45.0,
+        ge=1.0,
+        le=300.0,
+        description="HTTP timeout in seconds for Gemini API requests",
+    )
+    GITHUB_TIMEOUT_SECONDS: float = Field(
+        default=15.0,
+        ge=1.0,
+        le=120.0,
+        description="HTTP timeout in seconds for GitHub API requests",
+    )
     AI_SERVICE_API_KEY: str = Field(
         default="",
         description="Shared secret required in X-Internal-API-Key header for service-to-service calls",

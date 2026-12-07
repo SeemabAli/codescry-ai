@@ -1,90 +1,101 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { getCurrentUser } from "@/services/auth.service";
-import {
-  clearAuthSession,
-  getAuthToken,
-  getStoredUser,
-  saveAuthSession,
-} from "@/utils/auth-storage";
+import { clearAuthSession, saveAuthUser } from "@/utils/auth-storage";
 
 type AuthGuardProps = {
   children: ReactNode;
 };
 
-type AuthStatus = "checking" | "authenticated" | "unauthenticated";
+type AuthStatus = "checking" | "authenticated" | "unauthenticated" | "error";
 
 export function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
-  const pathname = usePathname();
-
   const [status, setStatus] = useState<AuthStatus>("checking");
+  const [errorMessage, setErrorMessage] = useState("");
 
-  useEffect(() => {
-    let isMounted = true;
+  const verifyAuth = useCallback(async () => {
+    setStatus("checking");
+    setErrorMessage("");
+    try {
+      const data = await getCurrentUser();
+      saveAuthUser(data.user);
+      setStatus("authenticated");
+    } catch (error) {
+      const statusCode =
+        typeof error === "object" && error !== null && "status" in error
+          ? (error as { status?: number }).status
+          : undefined;
 
-    async function verifyAuth() {
-      const token = getAuthToken();
-      const storedUser = getStoredUser();
-
-      if (!token) {
+      if (statusCode === 401 || statusCode === 403) {
         clearAuthSession();
-
-        if (isMounted) {
-          setStatus("unauthenticated");
-        }
-
+        setStatus("unauthenticated");
         router.replace("/login");
         return;
       }
 
-      try {
-        const data = await getCurrentUser(token);
-
-        saveAuthSession(token, data.user);
-
-        if (isMounted) {
-          setStatus("authenticated");
-        }
-      } catch (error) {
-        console.error("Auth verification error:", error);
-
-        // If stored user exists, allow optimistic access if offline/network error
-        if (storedUser && error instanceof Error && error.message.includes("fetch")) {
-          if (isMounted) {
-            setStatus("authenticated");
-          }
-          return;
-        }
-
-        clearAuthSession();
-
-        if (isMounted) {
-          setStatus("unauthenticated");
-        }
-
-        router.replace("/login");
-      }
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to reach authentication service."
+      );
+      setStatus("error");
     }
+  }, [router]);
 
-    verifyAuth();
-
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (!active) return;
+      await verifyAuth();
+    })();
     return () => {
-      isMounted = false;
+      active = false;
     };
-  }, [pathname, router]);
+  }, [verifyAuth]);
 
   if (status === "checking") {
     return (
-      <div className="flex min-h-screen items-center justify-center px-6 text-center">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--paper)] px-6 text-center">
         <div>
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-cyan-400 border-t-transparent" />
-
-          <p className="mt-5 text-sm text-slate-400">
-            Checking your session...
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--pen)] border-t-transparent" />
+          <p className="mt-4 font-mono text-xs uppercase tracking-wider text-[var(--ink-faint)]">
+            Verifying session...
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--paper)] px-6 text-center">
+        <div className="max-w-sm rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper-dim)] p-6">
+          <p className="font-mono text-xs uppercase tracking-wider text-[var(--pen)]">
+            Session Verification Failed
+          </p>
+          <p className="mt-2 text-xs text-[var(--ink-faint)]">{errorMessage}</p>
+          <div className="mt-4 flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void verifyAuth()}
+              className="rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper)] px-4 py-2 font-mono text-xs text-[var(--ink)] hover:border-[var(--pen)]"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearAuthSession();
+                router.replace("/login");
+              }}
+              className="rounded-[2px] bg-[var(--pen)] px-4 py-2 font-mono text-xs text-white"
+            >
+              Sign in
+            </button>
+          </div>
         </div>
       </div>
     );

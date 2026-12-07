@@ -1,4 +1,3 @@
-import { AuthProvider } from "@/components/providers/AuthProvider";
 import "./globals.css";
 
 export const metadata = {
@@ -27,7 +26,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-[var(--paper)] text-[var(--ink)] font-sans antialiased selection:bg-[var(--pen)] selection:text-white">
-        <AuthProvider>{children}</AuthProvider>
+        {children}
       </body>
     </html>
   );

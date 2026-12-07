@@ -23,12 +23,6 @@ export function Navbar() {
             The Ledger
           </a>
           <a
-            href="#features"
-            className="transition hover:text-[var(--ink)]"
-          >
-            Features
-          </a>
-          <a
             href="#how-it-works"
             className="transition hover:text-[var(--ink)]"
           >

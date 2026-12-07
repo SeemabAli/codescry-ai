@@ -1,28 +1,71 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getStoredUser } from "@/utils/auth-storage";
-import type { AuthUser } from "@/types/auth";
+import { getCurrentUser, updateCurrentUser } from "@/services/auth.service";
+import { getStoredUser, saveAuthUser } from "@/utils/auth-storage";
 
 export default function SettingsPage() {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(() => getStoredUser()?.name ?? "");
+  const [email, setEmail] = useState(() => getStoredUser()?.email ?? "");
+  const [seniorExplanations, setSeniorExplanations] = useState(
+    () => getStoredUser()?.preferences?.seniorExplanations ?? true
+  );
+  const [synthesizeCodeFixes, setSynthesizeCodeFixes] = useState(
+    () => getStoredUser()?.preferences?.synthesizeCodeFixes ?? true
+  );
+  const [isSaving, setIsSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    const stored = getStoredUser();
-    if (stored) {
-      setUser(stored);
-      setName(stored.name);
-      setEmail(stored.email);
+    let cancelled = false;
+
+    async function loadProfile() {
+      try {
+        const data = await getCurrentUser();
+        if (cancelled) return;
+        saveAuthUser(data.user);
+        setName(data.user.name);
+        setEmail(data.user.email);
+        setSeniorExplanations(data.user.preferences?.seniorExplanations ?? true);
+        setSynthesizeCodeFixes(
+          data.user.preferences?.synthesizeCodeFixes ?? true
+        );
+      } catch {
+        // Keep cached user values if profile refresh fails
+      }
     }
+
+    void loadProfile();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSavedMessage("Settings saved to ledger session.");
-    setTimeout(() => setSavedMessage(""), 3000);
+    setErrorMessage("");
+    setSavedMessage("");
+    setIsSaving(true);
+
+    try {
+      const response = await updateCurrentUser({
+        name: name.trim(),
+        preferences: {
+          seniorExplanations,
+          synthesizeCodeFixes,
+        },
+      });
+      saveAuthUser(response.user);
+      setSavedMessage(response.message || "Settings saved.");
+      setTimeout(() => setSavedMessage(""), 3500);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Failed to save settings."
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -49,106 +92,123 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      {/* Profile Form */}
-      <form onSubmit={handleSave} className="mt-8 rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)] p-6">
-        <h2 className="font-serif text-lg font-normal text-[var(--ink)]">
-          Reviewer Profile
-        </h2>
-        <p className="text-xs text-[var(--ink-faint)] mt-1">
-          Identifies your markups and decisions in review threads.
-        </p>
+      {errorMessage ? (
+        <div className="mt-6 rounded-[2px] border border-[var(--pen)]/30 bg-[var(--diff-del-bg)] px-3.5 py-2 text-xs font-mono text-[var(--pen)]">
+          {errorMessage}
+        </div>
+      ) : null}
 
-        <div className="mt-5 space-y-4 text-xs">
-          <div>
-            <label
-              htmlFor="name"
-              className="mb-1.5 block font-medium text-[var(--ink)]"
-            >
-              Full Name
+      {/* Unified Profile & Preferences Form */}
+      <form onSubmit={handleSave} className="mt-8 space-y-6">
+        <div className="rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)] p-6">
+          <h2 className="font-serif text-lg font-normal text-[var(--ink)]">
+            Reviewer Profile
+          </h2>
+          <p className="text-xs text-[var(--ink-faint)] mt-1">
+            Identifies your markups and decisions in review threads.
+          </p>
+
+          <div className="mt-5 space-y-4 text-xs">
+            <div>
+              <label
+                htmlFor="name"
+                className="mb-1.5 block font-medium text-[var(--ink)]"
+              >
+                Full Name
+              </label>
+
+              <input
+                id="name"
+                type="text"
+                required
+                minLength={2}
+                maxLength={60}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                className="w-full sm:max-w-md rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--pen)]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="email"
+                className="mb-1.5 block font-medium text-[var(--ink)]"
+              >
+                Email Address
+              </label>
+
+              <input
+                id="email"
+                type="email"
+                value={email}
+                readOnly
+                disabled
+                className="w-full sm:max-w-md rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper-dim)] px-3 py-2 text-xs text-[var(--ink-faint)] cursor-not-allowed"
+              />
+              <p className="mt-1 font-mono text-[10px] text-[var(--ink-faint)]">
+                Account email cannot be changed here.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Proofreading Annotations Preferences */}
+        <div className="rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)] p-6">
+          <h2 className="font-serif text-lg font-normal text-[var(--ink)]">
+            Proofreading Options
+          </h2>
+          <p className="text-xs text-[var(--ink-faint)] mt-1">
+            Configure how CodeScry AI generates candidate margin notes.
+          </p>
+
+          <div className="mt-5 space-y-3 text-xs">
+            <label className="flex items-start gap-3 p-3 rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper-raised)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={seniorExplanations}
+                onChange={(e) => setSeniorExplanations(e.target.checked)}
+                className="mt-0.5 accent-[var(--pen)]"
+              />
+              <div>
+                <p className="font-medium text-[var(--ink)]">
+                  Senior Developer Explanations
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--ink-faint)]">
+                  Annotate why an anti-pattern or vulnerability is dangerous, like a teacher in the margin.
+                </p>
+              </div>
             </label>
 
-            <input
-              id="name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your name"
-              className="w-full sm:max-w-md rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--pen)]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-1.5 block font-medium text-[var(--ink)]"
-            >
-              Email Address
+            <label className="flex items-start gap-3 p-3 rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper-raised)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={synthesizeCodeFixes}
+                onChange={(e) => setSynthesizeCodeFixes(e.target.checked)}
+                className="mt-0.5 accent-[var(--pen)]"
+              />
+              <div>
+                <p className="font-medium text-[var(--ink)]">
+                  Synthesize Suggested Code Fixes
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--ink-faint)]">
+                  Provide unified diff proposals directly within the margin card for instant endorsement.
+                </p>
+              </div>
             </label>
-
-            <input
-              id="email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="reviewer@domain.org"
-              className="w-full sm:max-w-md rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--pen)]"
-            />
           </div>
 
-          <div className="pt-2">
+          <div className="mt-6 border-t border-[var(--ink-hairline)] pt-4">
             <button
               type="submit"
-              className="rounded-[4px] bg-[var(--pen)] px-4 py-2 text-xs font-medium text-white transition hover:bg-[var(--pen-hover)]"
+              disabled={isSaving}
+              className="rounded-[4px] bg-[var(--pen)] px-4 py-2 text-xs font-medium text-white transition hover:bg-[var(--pen-hover)] disabled:opacity-50"
             >
-              Save Profile
+              {isSaving ? "Saving..." : "Save Profile & Preferences"}
             </button>
           </div>
         </div>
       </form>
-
-      {/* Proofreading Annotations Preferences */}
-      <div className="mt-6 rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)] p-6">
-        <h2 className="font-serif text-lg font-normal text-[var(--ink)]">
-          Proofreading Options
-        </h2>
-        <p className="text-xs text-[var(--ink-faint)] mt-1">
-          Configure how CodeScry AI generates candidate margin notes.
-        </p>
-
-        <div className="mt-5 space-y-3 text-xs">
-          <label className="flex items-start gap-3 p-3 rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper-raised)] cursor-pointer">
-            <input
-              type="checkbox"
-              defaultChecked
-              className="mt-0.5 accent-[var(--pen)]"
-            />
-            <div>
-              <p className="font-medium text-[var(--ink)]">
-                Senior Developer Explanations
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--ink-faint)]">
-                Annotate why an anti-pattern or vulnerability is dangerous, like a teacher in the margin.
-              </p>
-            </div>
-          </label>
-
-          <label className="flex items-start gap-3 p-3 rounded-[2px] border border-[var(--ink-hairline)] bg-[var(--paper-raised)] cursor-pointer">
-            <input
-              type="checkbox"
-              defaultChecked
-              className="mt-0.5 accent-[var(--pen)]"
-            />
-            <div>
-              <p className="font-medium text-[var(--ink)]">
-                Synthesize Suggested Code Fixes
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--ink-faint)]">
-                Provide unified diff proposals directly within the margin card for instant endorsement.
-              </p>
-            </div>
-          </label>
-        </div>
-      </div>
     </div>
   );
 }

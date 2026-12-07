@@ -2,12 +2,12 @@ import hashlib
 import logging
 from typing import Any, Optional
 
-from google import genai
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from app.core.config import settings
+from app.core.resources import get_genai_client
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +63,43 @@ STANDARD_BEST_PRACTICES = [
 class RAGService:
     def __init__(self) -> None:
         self.client: Optional[QdrantClient] = None
+        self._initialized: bool = False
         self.text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=600,
             chunk_overlap=100,
             separators=["\nclass ", "\ndef ", "\nfunction ", "\nconst ", "\n\n", "\n", " ", ""],
         )
+
+    def initialize(self) -> None:
+        """Initializes Qdrant client and seeds best practices collection during app lifespan."""
+        if self._initialized and self.client is not None:
+            return
         self._init_qdrant()
+        self._initialized = self.client is not None
+
+    def close(self) -> None:
+        """Closes the Qdrant client cleanly during app shutdown."""
+        if self.client is not None:
+            try:
+                self.client.close()
+            except Exception as err:
+                logger.warning("Error closing Qdrant client: %s", err)
+            finally:
+                self.client = None
+                self._initialized = False
+
+    def check_health(self) -> tuple[bool, str]:
+        """Verifies Qdrant client availability and collection readiness."""
+        if not self.client:
+            return False, "Qdrant client is not initialized"
+        try:
+            exists = self.client.collection_exists(settings.QDRANT_COLLECTION)
+            if not exists:
+                return False, f"Qdrant collection '{settings.QDRANT_COLLECTION}' does not exist"
+            return True, f"Qdrant ready (collection={settings.QDRANT_COLLECTION})"
+        except Exception as err:
+            logger.error("Qdrant health check failed: %s", err)
+            return False, "Qdrant health check failed"
 
     def _init_qdrant(self) -> None:
         """Initializes Qdrant client and seeds best practices collection."""
@@ -124,8 +155,8 @@ class RAGService:
         chunks = self.text_splitter.split_text(code_diff)
         return chunks if chunks else [code_diff]
 
-    def _deterministic_hash_vector(self, text: str) -> list[float]:
-        """Generates a stable 768-dim normalized embedding when offline/without key."""
+    def _dev_hash_vector(self, text: str) -> list[float]:
+        """Generates a stable 768-dim normalized embedding for local/offline development only."""
         vec = []
         for i in range(EMBEDDING_DIM):
             token = f"{text}:{i}"
@@ -135,12 +166,21 @@ class RAGService:
         return [round(x / norm, 6) for x in vec]
 
     def embed_text(self, text: str) -> list[float]:
-        """Embeds text using Gemini text-embedding-004 model via google-genai."""
-        if not settings.GEMINI_API_KEY:
-            return self._deterministic_hash_vector(text)
+        """Embeds text using the shared Gemini client. Fails fast in production if unavailable."""
+        is_production = settings.ENVIRONMENT.lower() == "production"
+        client = get_genai_client()
+
+        if client is None:
+            if is_production and not settings.ALLOW_MOCK_FALLBACK:
+                raise RuntimeError(
+                    "GEMINI_API_KEY is required for RAG embeddings in production."
+                )
+            logger.warning(
+                "GEMINI_API_KEY not configured; using development local hash embeddings."
+            )
+            return self._dev_hash_vector(text)
 
         try:
-            client = genai.Client(api_key=settings.GEMINI_API_KEY)
             model_name = settings.GEMINI_EMBEDDING_MODEL or "text-embedding-004"
             response = client.models.embed_content(
                 model=model_name,
@@ -149,18 +189,28 @@ class RAGService:
             if response.embeddings and len(response.embeddings) > 0:
                 values = response.embeddings[0].values
                 return list(values)
+            raise RuntimeError("Gemini embedding API returned no vectors.")
         except Exception as ex:
-            logger.warning(f"Gemini embedding failed ({ex}). Falling back to deterministic vector.")
-
-        return self._deterministic_hash_vector(text)
+            if is_production and not settings.ALLOW_MOCK_FALLBACK:
+                logger.error("Gemini embedding failed in production: %s", ex, exc_info=True)
+                raise RuntimeError("Embedding provider failed in production.") from ex
+            logger.warning(
+                "Gemini embedding failed (%s). Using development local hash embeddings.",
+                ex,
+            )
+            return self._dev_hash_vector(text)
 
     def retrieve_relevant_practices(self, query_or_code: str, top_k: int = 3) -> list[dict[str, Any]]:
         """
         Queries Qdrant for best practices matching the provided code diff or query.
         Returns the top-k guidelines.
         """
+        if not self._initialized:
+            self.initialize()
+
         if not self.client:
-            # Fallback if Qdrant isn't initialized
+            if settings.ENVIRONMENT.lower() == "production" and not settings.ALLOW_MOCK_FALLBACK:
+                raise RuntimeError("Qdrant vector store is unavailable in production.")
             return STANDARD_BEST_PRACTICES[:top_k]
 
         try:

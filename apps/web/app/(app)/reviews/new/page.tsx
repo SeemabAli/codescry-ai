@@ -9,12 +9,13 @@ import { ApprovalPanel } from "@/components/reviews/ApprovalPanel";
 import { AgentWorkflowTracker } from "@/components/reviews/AgentWorkflowTracker";
 import { codeTypes, reviewModes, sampleCode } from "@/constants/reviews";
 import {
-  reviewCodeStructured,
+  createReview,
   startAgentPRReview,
 } from "@/services/review.service";
 import type {
   AgentPRReviewState,
   CodeReviewStructuredResponse,
+  SeverityLevel,
 } from "@/types/review";
 
 const SAMPLE_PR_DIFF = `diff --git a/src/routes/auth.js b/src/routes/auth.js
@@ -46,6 +47,7 @@ export default function NewReviewPage() {
   const [customDiff, setCustomDiff] = useState(SAMPLE_PR_DIFF);
   const [isAgentRunning, setIsAgentRunning] = useState(false);
   const [agentState, setAgentState] = useState<AgentPRReviewState | null>(null);
+  const [agentReviewId, setAgentReviewId] = useState<string | null>(null);
 
   // Direct Code State
   const [fileName, setFileName] = useState("user.controller.ts");
@@ -54,6 +56,7 @@ export default function NewReviewPage() {
   const [code, setCode] = useState(sampleCode);
   const [isDirectAnalyzing, setIsDirectAnalyzing] = useState(false);
   const [directResult, setDirectResult] = useState<CodeReviewStructuredResponse | null>(null);
+  const [directReviewId, setDirectReviewId] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +75,7 @@ export default function NewReviewPage() {
 
     setIsAgentRunning(true);
     setAgentState(null);
+    setAgentReviewId(null);
 
     try {
       const response = await startAgentPRReview({
@@ -82,6 +86,7 @@ export default function NewReviewPage() {
       });
 
       setAgentState(response.state);
+      setAgentReviewId(response.review_id || response.thread_id || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to launch PR review agent.");
     } finally {
@@ -89,7 +94,7 @@ export default function NewReviewPage() {
     }
   }
 
-  // Direct Code Review Analysis
+  // Direct Code Review Analysis (analyzed + persisted in MongoDB via apps/api)
   async function handleDirectReview() {
     setError(null);
     if (!code.trim()) {
@@ -99,15 +104,43 @@ export default function NewReviewPage() {
 
     setIsDirectAnalyzing(true);
     setDirectResult(null);
+    setDirectReviewId(null);
 
     try {
-      const result = await reviewCodeStructured({
-        file_name: fileName,
-        code_type: codeType,
-        review_mode: reviewMode,
-        code: code,
+      const response = await createReview({
+        fileName: fileName.trim() || "code_snippet.ts",
+        codeType,
+        reviewMode,
+        code,
       });
-      setDirectResult(result);
+      const saved = response.review;
+      const mappedIssues = (saved.issues || []).map((issue) => ({
+        title: issue.title,
+        category: issue.category,
+        severity_level: (
+          issue.severity_level ||
+          issue.severity?.toLowerCase() ||
+          "medium"
+        ) as SeverityLevel,
+        severity: issue.severity,
+        line_number: issue.line_number ?? issue.lineNumber ?? null,
+        lineNumber: issue.lineNumber ?? issue.line_number ?? null,
+        explanation: issue.explanation,
+        recommendation: issue.recommendation,
+        code_example: issue.code_example ?? issue.codeExample ?? "",
+        codeExample: issue.codeExample ?? issue.code_example ?? "",
+      }));
+
+      setDirectReviewId(saved._id);
+      setDirectResult({
+        code_score: saved.score ?? 0,
+        detected_issues: mappedIssues,
+        severity_level: (saved.severity_level || "low") as SeverityLevel,
+        improved_code: saved.improvedCode || code,
+        learning_recommendations: saved.learningNotes || [],
+        summary: saved.summary || "",
+        ai_provider: saved.aiProvider || "gemini",
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Code review analysis failed.");
     } finally {
@@ -299,6 +332,21 @@ export default function NewReviewPage() {
           {/* LIVE AGENT STATE AND HUMAN-IN-THE-LOOP PANEL */}
           {agentState && (
             <div className="space-y-8">
+              {agentReviewId && (
+                <div className="flex items-center justify-between rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper-dim)] px-4 py-3 font-mono text-xs">
+                  <span className="text-[var(--ink-faint)]">
+                    Saved to review ledger · ID <span className="text-[var(--ink)]">{agentReviewId}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/reviews/${agentReviewId}`)}
+                    className="rounded-[3px] border border-[var(--ink-hairline)] bg-[var(--paper)] px-3 py-1.5 text-[var(--ink)] hover:border-[var(--pen)] hover:text-[var(--pen)] transition"
+                  >
+                    Open Full Dossier →
+                  </button>
+                </div>
+              )}
+
               {/* LangGraph Workflow Tracker */}
               <AgentWorkflowTracker
                 status={agentState.status}
@@ -471,6 +519,21 @@ export default function NewReviewPage() {
           {/* DIRECT REVIEW RESULT */}
           {directResult && (
             <div className="space-y-8">
+              {directReviewId && (
+                <div className="flex items-center justify-between rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper-dim)] px-4 py-3 font-mono text-xs">
+                  <span className="text-[var(--ink-faint)]">
+                    Saved to review ledger · ID <span className="text-[var(--ink)]">{directReviewId}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/reviews/${directReviewId}`)}
+                    className="rounded-[3px] border border-[var(--ink-hairline)] bg-[var(--paper)] px-3 py-1.5 text-[var(--ink)] hover:border-[var(--pen)] hover:text-[var(--pen)] transition"
+                  >
+                    Open Saved Dossier →
+                  </button>
+                </div>
+              )}
+
               {/* Summary & Score Header */}
               <div className="rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)] p-6 md:p-8">
                 <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-start border-b border-[var(--ink-hairline)] pb-6 mb-6">

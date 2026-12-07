@@ -36,13 +36,22 @@ const userSchema = new Schema(
       enum: ["user", "admin"],
       default: "user",
     },
+
+    preferences: {
+      seniorExplanations: {
+        type: Boolean,
+        default: true,
+      },
+      synthesizeCodeFixes: {
+        type: Boolean,
+        default: true,
+      },
+    },
   },
   {
     timestamps: true,
   }
 );
-
-userSchema.index({ email: 1 }, { unique: true });
 
 export type User = InferSchemaType<typeof userSchema>;
 export type UserDocument = HydratedDocument<User>;

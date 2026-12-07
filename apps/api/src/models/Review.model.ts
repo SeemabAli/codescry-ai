@@ -64,7 +64,6 @@ const reviewSchema = new Schema(
       type: Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
 
     title: {
@@ -84,32 +83,49 @@ const reviewSchema = new Schema(
     codeType: {
       type: String,
       required: true,
-      enum: [
-        "react-component",
-        "express-route",
-        "express-controller",
-        "mongoose-model",
-        "javascript-utility",
-      ],
+      trim: true,
+      default: "javascript-utility",
     },
 
     reviewMode: {
       type: String,
       required: true,
-      enum: [
-        "quick-review",
-        "deep-review",
-        "security-focused",
-        "performance-focused",
-        "learning-mode",
-      ],
+      trim: true,
+      default: "deep-review",
     },
 
     status: {
       type: String,
-      enum: ["pending", "completed", "failed"],
+      enum: [
+        "pending",
+        "completed",
+        "failed",
+        "pending_approval",
+        "approved",
+        "rejected",
+        "revised",
+        "max_revisions_reached",
+      ],
       default: "pending",
-      index: true,
+    },
+
+    threadId: {
+      type: String,
+      default: undefined,
+    },
+
+    severity_level: {
+      type: String,
+      enum: ["critical", "high", "medium", "low", "info"],
+      default: "low",
+    },
+
+    prMetadata: {
+      owner: { type: String, default: "" },
+      repo: { type: String, default: "" },
+      pullNumber: { type: Number, default: null },
+      prTitle: { type: String, default: "" },
+      prUrl: { type: String, default: "" },
     },
 
     originalCode: {
@@ -165,6 +181,8 @@ const reviewSchema = new Schema(
 );
 
 reviewSchema.index({ userId: 1, createdAt: -1 });
+reviewSchema.index({ userId: 1, status: 1, createdAt: -1 });
+reviewSchema.index({ threadId: 1, userId: 1 }, { sparse: true });
 
 export type Review = InferSchemaType<typeof reviewSchema>;
 export type ReviewDocument = HydratedDocument<Review>;

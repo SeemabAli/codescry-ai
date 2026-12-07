@@ -1,10 +1,10 @@
 import json
 import logging
 import re
-from google import genai
 from google.genai import types
 
 from app.core.config import settings
+from app.core.resources import get_genai_client
 from app.schemas.review import AnalyzeReviewRequest, AnalyzeReviewResponse
 
 logger = logging.getLogger(__name__)
@@ -89,7 +89,12 @@ def analyze_with_gemini(payload: AnalyzeReviewRequest) -> AnalyzeReviewResponse:
             "(Get a free API key from https://aistudio.google.com/app/apikey)"
         )
 
-    client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    client = get_genai_client()
+    if client is None:
+        raise ValueError(
+            "GEMINI_API_KEY is missing. Please set GEMINI_API_KEY in apps/ai-service/.env "
+            "(Get a free API key from https://aistudio.google.com/app/apikey)"
+        )
 
     try:
         response = client.models.generate_content(

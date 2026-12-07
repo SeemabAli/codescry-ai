@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Logo } from "@/components/common/Logo";
 import { loginUser } from "@/services/auth.service";
-import { saveAuthSession } from "@/utils/auth-storage";
+import { saveAuthUser } from "@/utils/auth-storage";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -28,7 +28,7 @@ export default function LoginPage() {
         password,
       });
 
-      saveAuthSession(data.token, data.user);
+      saveAuthUser(data.user);
 
       router.push("/dashboard");
     } catch (error) {

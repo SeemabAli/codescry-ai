@@ -19,7 +19,8 @@ from app.agents.agent_graph import (
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 def test_pydantic_schema_conformance():

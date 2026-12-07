@@ -17,9 +17,7 @@ import type {
   AgentPRReviewState,
   Review,
   ReviewIssueDetail,
-  SeverityLevel,
 } from "@/types/review";
-import { getAuthToken } from "@/utils/auth-storage";
 
 export default function ReviewDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -55,9 +53,21 @@ export default function ReviewDetailsPage() {
         }
       }
 
-      // 2. Try fetching as a DB review
-      const token = getAuthToken();
-      if (!token) {
+      // 2. Try fetching as a DB review via HttpOnly session cookie
+      try {
+        const response = await getReviewById(reviewId);
+        setReview(response.review);
+        if (response.review.threadId) {
+          try {
+            const agentRes = await getAgentPRReviewState(response.review.threadId);
+            if (agentRes && agentRes.state) {
+              setAgentState(agentRes.state);
+            }
+          } catch {
+            // Agent thread may be completed
+          }
+        }
+      } catch (err) {
         try {
           const agentRes = await getAgentPRReviewState(reviewId);
           if (agentRes && agentRes.state) {
@@ -66,34 +76,7 @@ export default function ReviewDetailsPage() {
             return;
           }
         } catch {
-          router.replace("/login");
-          return;
-        }
-      } else {
-        try {
-          const response = await getReviewById(reviewId, token);
-          setReview(response.review);
-          if (response.review.threadId) {
-            try {
-              const agentRes = await getAgentPRReviewState(response.review.threadId);
-              if (agentRes && agentRes.state) {
-                setAgentState(agentRes.state);
-              }
-            } catch {
-              // Agent thread may be completed
-            }
-          }
-        } catch (err) {
-          try {
-            const agentRes = await getAgentPRReviewState(reviewId);
-            if (agentRes && agentRes.state) {
-              setAgentState(agentRes.state);
-              setIsLoading(false);
-              return;
-            }
-          } catch {
-            setError(err instanceof Error ? err.message : "Failed to load review record.");
-          }
+          setError(err instanceof Error ? err.message : "Failed to load review record.");
         }
       }
 
@@ -107,12 +90,10 @@ export default function ReviewDetailsPage() {
 
   async function handleDelete() {
     if (!window.confirm("Are you sure you want to delete this review record?")) return;
-    const token = getAuthToken();
-    if (!token) return;
 
     setIsDeleting(true);
     try {
-      await deleteReview(reviewId, token);
+      await deleteReview(reviewId);
       router.push("/reviews");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete review record.");
@@ -121,24 +102,46 @@ export default function ReviewDetailsPage() {
     }
   }
 
-  // Derive file manifest from diff content or review fileName
+  // Derive per-file manifest & real diff stats from unified diff or manuscript
   const fileManifest = useMemo(() => {
     const rawDiff = agentState?.diff_content || review?.originalCode || "";
-    const detectedFiles: { name: string; additions: number; deletions: number }[] = [];
+    const detectedFiles: {
+      name: string;
+      additions: number;
+      deletions: number;
+      content: string;
+    }[] = [];
 
-    const matches = rawDiff.matchAll(/diff --git a\/(.+?) b\/(.+)/g);
-    for (const match of matches) {
-      const fileName = match[2] || match[1];
-      if (fileName && !detectedFiles.some((f) => f.name === fileName)) {
-        detectedFiles.push({ name: fileName, additions: 14, deletions: 2 });
+    if (/^diff --git /m.test(rawDiff)) {
+      const sections = rawDiff.split(/(?=^diff --git )/m).filter((s) => s.trim());
+      for (const section of sections) {
+        const headerMatch = section.match(/^diff --git a\/(.+?) b\/(.+)/m);
+        const fileName = headerMatch?.[2] || headerMatch?.[1];
+        if (!fileName) continue;
+
+        let additions = 0;
+        let deletions = 0;
+        for (const line of section.split("\n")) {
+          if (line.startsWith("+") && !line.startsWith("+++")) additions += 1;
+          else if (line.startsWith("-") && !line.startsWith("---")) deletions += 1;
+        }
+
+        detectedFiles.push({
+          name: fileName,
+          additions,
+          deletions,
+          content: section.trimEnd(),
+        });
       }
     }
 
     if (detectedFiles.length === 0) {
+      const lineCount = rawDiff ? rawDiff.split("\n").length : 0;
       detectedFiles.push({
         name: review?.fileName || "manuscript_diff.ts",
-        additions: 12,
-        deletions: 1,
+        additions: lineCount,
+        deletions: 0,
+        content: rawDiff,
       });
     }
 
@@ -193,8 +196,10 @@ export default function ReviewDetailsPage() {
   const diffContent = agentState?.diff_content || review?.originalCode || "";
   const improvedContent =
     agentState?.review_result?.improved_code || review?.improvedCode || diffContent;
+  const activeFile = fileManifest[activeFileIndex] || fileManifest[0];
+  const isUnifiedDiff = /^diff --git /m.test(diffContent);
 
-  const currentStatus = agentState?.status || "completed";
+  const currentStatus = agentState?.status || review?.status || "pending";
 
   return (
     <div className="space-y-6 pb-16">
@@ -304,7 +309,7 @@ export default function ReviewDetailsPage() {
                 PR Manifest
               </span>
               <span className="text-[10px] text-[var(--ink-faint)]">
-                {fileManifest.length} file{fileManifest.length > 1 ? "s" : ""}
+                {fileManifest.length} file{fileManifest.length === 1 ? "" : "s"}
               </span>
             </div>
 
@@ -353,13 +358,13 @@ export default function ReviewDetailsPage() {
         </aside>
 
         {/* ================= COLUMN 2: DIFF PANE (fluid, min 640px) ================= */}
-        <main className="space-y-5 min-w-0">
+        <section className="space-y-5 min-w-0">
           {/* Executive Summary Box */}
           {summary && (
             <div className="rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)] p-5">
               <div className="flex items-center justify-between border-b border-[var(--ink-hairline)] pb-2 mb-3">
                 <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-faint)] font-semibold">
-                  Executive Proofreader's Note
+                  Executive Proofreader&apos;s Note
                 </span>
                 {agentState?.review_result?.severity_level && (
                   <SeverityBadge severity={agentState.review_result.severity_level} />
@@ -406,27 +411,29 @@ export default function ReviewDetailsPage() {
           {/* Active Code Block */}
           {activeDiffView === "diff" ? (
             <CodeBlock
-              title={fileManifest[activeFileIndex]?.name || "PR Patch"}
-              code={diffContent}
-              languageLabel="Unified Diff"
+              title={activeFile?.name || "PR Patch"}
+              code={activeFile?.content || diffContent}
+              languageLabel={isUnifiedDiff ? "Unified Diff" : review?.codeType || "Source"}
+              isDiff={isUnifiedDiff}
             />
           ) : (
             <CodeBlock
               title="Refactored Manuscript"
               code={improvedContent}
               languageLabel="Improved Code"
+              isDiff={false}
             />
           )}
-        </main>
+        </section>
 
         {/* ================= COLUMN 3: MARGIN NOTES (~320px) ================= */}
         <aside className="space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--ink-hairline)] pb-2 font-mono">
             <span className="text-[11px] uppercase tracking-wider text-[var(--ink-faint)] font-semibold">
-              Proofreader's Margin
+              Proofreader&apos;s Margin
             </span>
             <span className="text-[10px] text-[var(--ink-faint)]">
-              {detectedIssues.length} note{detectedIssues.length > 1 ? "s" : ""}
+              {detectedIssues.length} note{detectedIssues.length === 1 ? "" : "s"}
             </span>
           </div>
 

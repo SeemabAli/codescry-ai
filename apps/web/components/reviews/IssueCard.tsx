@@ -28,6 +28,7 @@ export function IssueCard({ issue, index }: IssueCardProps) {
       <div className="flex items-center justify-between gap-2 border-b border-[var(--ink-hairline)]/50 pb-2.5">
         <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-faint)]">
           <span className="text-[var(--ink-faint)] font-bold">◇</span>
+          <span className="text-[10px] text-[var(--ink-faint)]">#{index + 1}</span>
           <span>
             {isEndorsed ? "Reviewer · raised via CodeScry" : "CodeScry · suggestion"}
           </span>

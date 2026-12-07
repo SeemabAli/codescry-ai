@@ -1,15 +1,25 @@
+export type UserPreferences = {
+  seniorExplanations: boolean;
+  synthesizeCodeFixes: boolean;
+};
+
 export type AuthUser = {
   id: string;
   name: string;
   email: string;
   role: string;
   avatar?: string;
+  preferences?: UserPreferences;
+};
+
+export type UpdateProfilePayload = {
+  name?: string;
+  preferences?: Partial<UserPreferences>;
 };
 
 export type AuthResponse = {
   success: boolean;
   message: string;
-  token: string;
   user: AuthUser;
 };
 

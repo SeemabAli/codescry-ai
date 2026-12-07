@@ -6,12 +6,14 @@ type CodeBlockProps = {
   title: string;
   code: string;
   languageLabel?: string;
+  isDiff?: boolean;
 };
 
 export function CodeBlock({
   title,
   code,
   languageLabel = "TypeScript / Diff",
+  isDiff,
 }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
 
@@ -26,6 +28,8 @@ export function CodeBlock({
   }
 
   const lines = (code || "").split("\n");
+  const showDiffHighlighting =
+    isDiff !== undefined ? isDiff : /^diff --git /m.test(code || "");
 
   return (
     <div className="overflow-hidden rounded-[4px] border border-[var(--ink-hairline)] bg-[var(--paper)]">
@@ -50,8 +54,14 @@ export function CodeBlock({
       <div className="overflow-x-auto font-mono text-xs max-h-[560px]">
         <div className="divide-y divide-[var(--ink-hairline)]/30 min-w-full">
           {lines.map((line, idx) => {
-            const isAdd = line.startsWith("+");
-            const isDel = line.startsWith("-");
+            const isAdd =
+              showDiffHighlighting &&
+              line.startsWith("+") &&
+              !line.startsWith("+++");
+            const isDel =
+              showDiffHighlighting &&
+              line.startsWith("-") &&
+              !line.startsWith("---");
 
             let lineStyle = "bg-[var(--paper)] text-[var(--ink)]";
             let gutterStyle = "bg-[var(--paper-dim)] text-[var(--ink-faint)]";

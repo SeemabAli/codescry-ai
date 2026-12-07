@@ -7,6 +7,12 @@ __pycache__/
 venv/
 env/
 review_checkpoints.db
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
 qdrant_storage/
 
 # Node
@@ -21,8 +27,8 @@ yarn-error.log*
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # IDE
 .vscode/*

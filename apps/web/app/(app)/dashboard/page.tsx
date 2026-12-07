@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getReviews } from "@/services/review.service";
 import type { Review } from "@/types/review";
-import { getAuthToken } from "@/utils/auth-storage";
+import { WaxSealBadge } from "@/components/reviews/WaxSealBadge";
 
 export default function DashboardPage() {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -13,16 +13,8 @@ export default function DashboardPage() {
 
   useEffect(() => {
     async function loadDashboardData() {
-      const token = getAuthToken();
-
-      if (!token) {
-        setError("You are not logged in.");
-        setIsLoading(false);
-        return;
-      }
-
       try {
-        const response = await getReviews(token);
+        const response = await getReviews();
         setReviews(response.reviews);
       } catch (error) {
         if (error instanceof Error) {
@@ -269,41 +261,5 @@ function StatCell({
         {value}
       </p>
     </div>
-  );
-}
-
-/**
- * Wax Seal Status Mark:
- * ■ Open — --ink
- * ■ Changes requested — --pen
- * ■ Approved — --diff-add
- * ■ Merged — --ink-faint
- */
-export function WaxSealBadge({ status }: { status: string }) {
-  const norm = (status || "").toLowerCase();
-
-  if (norm === "completed" || norm === "approved") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--diff-add)]">
-        <span className="text-[9px]">■</span>
-        <span>Approved</span>
-      </span>
-    );
-  }
-
-  if (norm === "failed" || norm === "changes requested" || norm === "rejected") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--pen)] font-medium">
-        <span className="text-[9px]">■</span>
-        <span>Changes requested</span>
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--ink)]">
-      <span className="text-[9px]">■</span>
-      <span>Open</span>
-    </span>
   );
 }

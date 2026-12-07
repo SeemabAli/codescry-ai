@@ -127,7 +127,15 @@ export interface AgentPRReviewApiResponse {
 // Monorepo DB Review Entity (for dashboard history & persistence)
 // ============================================================================
 
-export type ReviewStatus = "pending" | "completed" | "failed" | "pending_approval" | "approved" | "rejected";
+export type ReviewStatus =
+  | "pending"
+  | "completed"
+  | "failed"
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "revised"
+  | "max_revisions_reached";
 
 export type Review = {
   _id: string;
@@ -137,6 +145,7 @@ export type Review = {
   codeType: string;
   reviewMode: string;
   status: ReviewStatus;
+  severity_level?: SeverityLevel;
   originalCode: string;
   improvedCode: string;
   score: number | null;

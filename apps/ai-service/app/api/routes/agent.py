@@ -67,14 +67,14 @@ class AgentPRReviewResponse(BaseModel):
 
 
 @router.post("/review-pr", response_model=AgentPRReviewResponse)
-def start_pr_review(payload: StartPRReviewRequest):
+async def start_pr_review(payload: StartPRReviewRequest):
     """
     Kicks off an autonomous agent PR review.
     Runs RAG retrieval, Gemini deep evaluation, and pauses at the human-in-the-loop gate.
     """
     try:
         thread_id = payload.thread_id or f"pr_{payload.owner}_{payload.repo}_{payload.pull_number}"
-        state = start_pr_review_run(
+        state = await start_pr_review_run(
             owner=payload.owner,
             repo=payload.repo,
             pull_number=payload.pull_number,
@@ -96,12 +96,12 @@ def start_pr_review(payload: StartPRReviewRequest):
 
 
 @router.get("/review-pr/{thread_id}/state", response_model=AgentPRReviewResponse)
-def get_pr_state(thread_id: str):
+async def get_pr_state(thread_id: str):
     """
     Retrieves the persisted state of a PR review thread from the LangGraph checkpointer.
     """
     try:
-        state = get_pr_review_state(thread_id)
+        state = await get_pr_review_state(thread_id)
         if not state:
             raise HTTPException(
                 status_code=404,
@@ -122,7 +122,7 @@ def get_pr_state(thread_id: str):
 
 
 @router.post("/review-pr/{thread_id}/resume", response_model=AgentPRReviewResponse)
-def resume_pr_review(thread_id: str, payload: ResumePRReviewRequest):
+async def resume_pr_review(thread_id: str, payload: ResumePRReviewRequest):
     """
     Submits a human operator decision ('approved', 'rejected', 'revise')
     and resumes execution from the LangGraph checkpoint to post reviews or cycle back.
@@ -136,7 +136,7 @@ def resume_pr_review(thread_id: str, payload: ResumePRReviewRequest):
                 detail=f"Invalid decision '{payload.decision}'. Must be one of: {valid_decisions}",
             )
 
-        updated_state = resume_pr_review_run(
+        updated_state = await resume_pr_review_run(
             thread_id=thread_id,
             decision=decision_clean,
             feedback=payload.feedback,

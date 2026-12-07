@@ -29,11 +29,19 @@ export function ApprovalPanel({
   const [feedback, setFeedback] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [actionResult, setActionResult] = useState<GitHubActionResult | null>(
-    githubActionResult || null
-  );
-  const [status, setStatus] = useState<AgentReviewStatus>(currentStatus);
+  const [override, setOverride] = useState<{
+    threadId: string;
+    status: AgentReviewStatus;
+    actionResult: GitHubActionResult | null;
+  } | null>(null);
   const [justStamped, setJustStamped] = useState(false);
+
+  const status =
+    override && override.threadId === threadId ? override.status : currentStatus;
+  const actionResult =
+    override && override.threadId === threadId
+      ? override.actionResult
+      : githubActionResult || null;
 
   const isPending = status === "pending_approval";
 
@@ -47,10 +55,14 @@ export function ApprovalPanel({
         feedback: feedback.trim(),
       });
 
-      setStatus(response.status);
+      setOverride({
+        threadId,
+        status: response.status,
+        actionResult: response.state.github_action_result || null,
+      });
       setJustStamped(true);
-      if (response.state.github_action_result) {
-        setActionResult(response.state.github_action_result);
+      if (decision === "revise") {
+        setFeedback("");
       }
       if (onDecisionSubmitted) {
         onDecisionSubmitted(response.state);
@@ -221,13 +233,9 @@ export function ApprovalPanel({
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setStatus("pending_approval")}
-                className="rounded-[4px] border border-[var(--ink-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper-raised)] transition"
-              >
-                Reopen Decision
-              </button>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-faint)]">
+                Decision recorded on ledger
+              </span>
             )}
           </div>
         </div>

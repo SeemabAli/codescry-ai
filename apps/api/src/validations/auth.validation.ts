@@ -11,7 +11,7 @@ export const registerSchema = z.object({
     .string()
     .trim()
     .email("Please provide a valid email address")
-    .transform((value) => value.toLowerCase()),
+    .transform((value: string) => value.toLowerCase()),
 
   password: z
     .string()
@@ -24,7 +24,22 @@ export const loginSchema = z.object({
     .string()
     .trim()
     .email("Please provide a valid email address")
-    .transform((value) => value.toLowerCase()),
+    .transform((value: string) => value.toLowerCase()),
 
   password: z.string().min(1, "Password is required"),
+});
+
+export const updateProfileSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Name must be at least 2 characters")
+    .max(60, "Name cannot be more than 60 characters")
+    .optional(),
+  preferences: z
+    .object({
+      seniorExplanations: z.boolean().optional(),
+      synthesizeCodeFixes: z.boolean().optional(),
+    })
+    .optional(),
 });

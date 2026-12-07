@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { deleteReview, getReviews } from "@/services/review.service";
 import type { Review } from "@/types/review";
-import { getAuthToken } from "@/utils/auth-storage";
-import { WaxSealBadge } from "../dashboard/page";
+import { WaxSealBadge } from "@/components/reviews/WaxSealBadge";
 
 export default function ReviewsPage() {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -17,31 +16,30 @@ export default function ReviewsPage() {
   const [deletingId, setDeletingId] = useState("");
 
   useEffect(() => {
-    loadReviews();
-  }, []);
+    let cancelled = false;
 
-  async function loadReviews() {
-    const token = getAuthToken();
-
-    if (!token) {
-      setError("You are not logged in.");
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const response = await getReviews(token);
-      setReviews(response.reviews);
-    } catch (error) {
-      if (error instanceof Error) {
-        setError(error.message);
-      } else {
-        setError("Failed to load reviews");
+    async function loadReviews() {
+      try {
+        const response = await getReviews();
+        if (!cancelled) {
+          setReviews(response.reviews);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load reviews");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
-    } finally {
-      setIsLoading(false);
     }
-  }
+
+    void loadReviews();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleDeleteReview(reviewId: string) {
     const confirmed = window.confirm(
@@ -50,17 +48,10 @@ export default function ReviewsPage() {
 
     if (!confirmed) return;
 
-    const token = getAuthToken();
-
-    if (!token) {
-      setError("You are not logged in.");
-      return;
-    }
-
     setDeletingId(reviewId);
 
     try {
-      await deleteReview(reviewId, token);
+      await deleteReview(reviewId);
 
       setReviews((currentReviews) =>
         currentReviews.filter((review) => review._id !== reviewId)

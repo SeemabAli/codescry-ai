@@ -2,7 +2,7 @@
 
 import { type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { logoutUser } from "@/services/auth.service";
 import { clearAuthSession } from "@/utils/auth-storage";
 
 type LogoutButtonProps = {
@@ -19,9 +19,9 @@ export function LogoutButton({
   async function handleLogout() {
     clearAuthSession();
     try {
-      await signOut({ redirect: false });
+      await logoutUser();
     } catch {
-      // Benign if NextAuth session was not active
+      // Ignore network errors during logout redirect
     }
     router.replace("/login");
   }

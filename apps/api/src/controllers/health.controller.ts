@@ -8,12 +8,16 @@ const dbStatusMap: Record<number, string> = {
   3: "disconnecting",
 };
 
-export function healthCheckController(req: Request, res: Response) {
+export function healthCheckController(_req: Request, res: Response) {
   const dbState = mongoose.connection.readyState;
+  const isConnected = dbState === 1;
 
-  return res.status(200).json({
-    success: true,
-    message: "CodeScry API is running",
+  return res.status(isConnected ? 200 : 503).json({
+    success: isConnected,
+    status: isConnected ? "healthy" : "degraded",
+    message: isConnected
+      ? "CodeScry API is running"
+      : "CodeScry API is degraded: database disconnected",
     timestamp: new Date().toISOString(),
     database: {
       status: dbStatusMap[dbState] || "unknown",

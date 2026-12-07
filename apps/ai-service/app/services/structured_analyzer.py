@@ -3,11 +3,11 @@ import logging
 import re
 from typing import Optional
 
-from google import genai
 from google.genai import types
 from pydantic import ValidationError
 
 from app.core.config import settings
+from app.core.resources import get_genai_client
 from app.schemas.structured_review import (
     CodeReviewRequest,
     CodeReviewStructuredResponse,
@@ -170,7 +170,11 @@ def analyze_code_structured(payload: CodeReviewRequest) -> CodeReviewStructuredR
         logger.warning("GEMINI_API_KEY is not configured. Falling back to deterministic rule engine.")
         return _rule_based_fallback(payload)
 
-    client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    client = get_genai_client()
+    if client is None:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not configured. Cannot initialize Gemini client."
+        )
     model_name = settings.GEMINI_MODEL or "gemini-2.5-pro"
 
     config = types.GenerateContentConfig(

@@ -1,26 +1,23 @@
 import type { AuthUser } from "@/types/auth";
 
-const AUTH_TOKEN_KEY = "codescry_token";
 const AUTH_USER_KEY = "codescry_user";
+const LEGACY_TOKEN_KEY = "codescry_token";
 
-export function saveAuthSession(token: string, user: AuthUser) {
+/**
+ * Stores only non-sensitive user profile metadata for instant UI display.
+ * Authentication tokens are managed exclusively via HttpOnly cookies set by apps/api.
+ */
+export function saveAuthUser(user: AuthUser) {
   if (typeof window === "undefined") return;
 
-  localStorage.setItem(AUTH_TOKEN_KEY, token);
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
   localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
 }
 
-export function getAuthToken() {
-  if (typeof window === "undefined") return null;
-
-  return localStorage.getItem(AUTH_TOKEN_KEY);
-}
-
-export function getStoredUser() {
+export function getStoredUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
 
   const user = localStorage.getItem(AUTH_USER_KEY);
-
   if (!user) return null;
 
   try {
@@ -33,6 +30,6 @@ export function getStoredUser() {
 export function clearAuthSession() {
   if (typeof window === "undefined") return;
 
-  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
   localStorage.removeItem(AUTH_USER_KEY);
 }
